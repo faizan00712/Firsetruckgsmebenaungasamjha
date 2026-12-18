@@ -1,0 +1,10 @@
+{
+  "appId": "com.faizantruck.simulator",
+  "appName": "FAIZAN TRUCK",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "backgroundColor": "#07131b",
+    "allowMixedContent": false
+  }
+}

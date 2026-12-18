@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FAIZAN TRUCK</string>
+    <string name="title_activity_main">FAIZAN TRUCK</string>
+    <string name="package_name">com.faizantruck.simulator</string>
+    <string name="custom_url_scheme">com.faizantruck.simulator</string>
+</resources>

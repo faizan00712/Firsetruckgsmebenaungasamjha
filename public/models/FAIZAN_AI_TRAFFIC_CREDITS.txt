@@ -1,0 +1,36 @@
+FAIZAN TRUCK — THIRD-PARTY AI TRAFFIC ATTRIBUTION
+
+The following road-vehicle models are included in the traffic pack under
+Creative Commons Attribution 4.0 International (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+
+“Kiri '10” sedan by Daniel Zhabotinsky
+https://sketchfab.com/3d-models/7fd6e15785fa4aa9bfd6e31eb7c97ba6
+
+“Milano '95” hatchback by Daniel Zhabotinsky
+https://sketchfab.com/3d-models/122a22d210234596ad23623588d0d166
+
+“Urban '10” SUV by Daniel Zhabotinsky
+https://sketchfab.com/3d-models/2866efdfa943484391ef8313768e074d
+
+“Shvan '92” van by Daniel Zhabotinsky
+https://sketchfab.com/3d-models/09d718c9cf72401b8534d265a06a803f
+
+“LCT 3000 '07” box truck by Daniel Zhabotinsky
+https://sketchfab.com/3d-models/3be03b6a43aa41898c9ca806b8787052
+
+“Yellow semi-truck with trailer” by Chenzoss
+https://sketchfab.com/3d-models/ee0a8763bd8941f1bc546b43332d4001
+
+The models were extracted from the vehicles.glb pack in
+nhhthong/nuclear-harbor at commit 71cb3b0272a63dc40ce39c11a585871572593284.
+That upstream project identifies these vehicle sources as CC BY 4.0 and records
+its processing steps in CREDITS.md and tools/asset-pipeline/vehicles_sf.py:
+https://github.com/nhhthong/nuclear-harbor/blob/71cb3b0272a63dc40ce39c11a585871572593284/CREDITS.md#vehicles-sketchfab-cc-by-40
+
+Changes for FAIZAN TRUCK: the source vehicle pack was pruned to the six road
+vehicles listed above; unused model nodes, textures, materials, and accessors
+were removed with glTF Transform 4.5.1. The upstream pipeline had already
+reduced vehicle meshes to at most 20,000 triangles and resized textures to
+512 px. Models remain third-party assets under CC BY 4.0 and are not covered by
+the project's MIT license.
