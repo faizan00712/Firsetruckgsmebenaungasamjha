@@ -138,6 +138,7 @@ export function makeDisplayTexture() {
   const draw = (data) => {
     const speed = Math.round(data.speedKmh ?? 0);
     const rpm = Math.round(data.rpm ?? 700);
+    const fuel = Math.max(0, Math.round(data.fuel ?? 620));
     const gear = data.gearMode === 'R' ? 'R' : data.gearMode === 'N' ? 'N' : `${Math.max(1, data.gear ?? 1)}`;
     ctx.clearRect(0, 0, 512, 256);
     ctx.fillStyle = '#071117';
@@ -165,6 +166,9 @@ export function makeDisplayTexture() {
     ctx.font = '600 15px Arial, sans-serif';
     ctx.fillText('GEAR', 480, 157);
     ctx.textAlign = 'left';
+    ctx.fillStyle = '#91a5a2';
+    ctx.font = '600 15px Arial, sans-serif';
+    ctx.fillText(`FUEL  ${fuel} L`, 184, 174);
     ctx.fillStyle = '#d3e1d9';
     ctx.font = '600 18px Arial, sans-serif';
     ctx.fillText(`${rpm} rpm`, 184, 204);

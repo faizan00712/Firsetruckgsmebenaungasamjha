@@ -13,6 +13,20 @@ const smoothstep = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
+export function calculateSolarState(hours) {
+  const rawHour = Number(hours);
+  const hour = Number.isFinite(rawHour) ? ((rawHour % 24) + 24) % 24 : 12;
+  const elevation = Math.sin(((hour - 6) / 12) * Math.PI);
+  const daylight = smoothstep(-0.16, 0.12, elevation);
+  const warmHorizon = clamp(
+    Math.max(0, 1 - Math.abs(hour - 6.1) / 2.5, 1 - Math.abs(hour - 18.4) / 2.6),
+    0,
+    1,
+  );
+  const label = hour >= 7 && hour < 17.5 ? 'DAY' : ((hour >= 5 && hour < 7) || (hour >= 17.5 && hour < 20.5) ? 'DUSK' : 'NIGHT');
+  return { hour, elevation, daylight, warmHorizon, label };
+}
+
 export function trackCenterX(z) {
   return 14 * Math.sin(z / 720) + 5.5 * Math.sin(z / 2050);
 }
@@ -344,6 +358,42 @@ function buildTrees(scene) {
   scene.add(buildRoadsideShrubs(random));
 }
 
+function buildCloudLayer(scene) {
+  const random = (() => {
+    let value = 88771;
+    return () => ((value = (value * 16807) % 2147483647) - 1) / 2147483646;
+  })();
+  const clusterCount = Math.ceil((ROAD_TO + 1400) / 430);
+  const puffsPerCluster = 5;
+  const clouds = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1, 12, 8),
+    new THREE.MeshStandardMaterial({ color: '#e5e9e7', roughness: 1, transparent: true, opacity: 0.64, depthWrite: false }),
+    clusterCount * puffsPerCluster,
+  );
+  clouds.name = 'Procedural layered European cloud deck';
+  clouds.frustumCulled = false;
+  clouds.visible = false;
+  clouds.castShadow = false;
+  clouds.receiveShadow = false;
+  const dummy = new THREE.Object3D();
+  let count = 0;
+  for (let cluster = 0; cluster < clusterCount; cluster += 1) {
+    const z = -600 + cluster * 430 + random() * 170;
+    const baseX = trackCenterX(z) + (random() - 0.5) * 420;
+    const baseY = 48 + random() * 24;
+    for (let puff = 0; puff < puffsPerCluster; puff += 1) {
+      dummy.position.set(baseX + (random() - 0.5) * 34, baseY + (random() - 0.5) * 5, z + (random() - 0.5) * 42);
+      dummy.rotation.set(0, random() * Math.PI, (random() - 0.5) * 0.12);
+      dummy.scale.set(11 + random() * 12, 2.6 + random() * 2.8, 6 + random() * 10);
+      dummy.updateMatrix();
+      clouds.setMatrixAt(count++, dummy.matrix);
+    }
+  }
+  setInstanceCount(clouds, count);
+  scene.add(clouds);
+  return clouds;
+}
+
 function buildRoadSign(scene, z, lateral, title, subline, width = 6.2) {
   const group = new THREE.Group();
   group.name = 'European motorway direction sign';
@@ -492,38 +542,88 @@ function createSkyAndLighting(scene, renderer) {
   }
 
   const presets = [
-    { name: 'DAY', sun: new THREE.Vector3(-0.48, 0.80, -0.35), sunColor: '#fff1d7', hemi: 1.18, ambient: 0.12, fog: '#b8ccd0', density: 0.00078, sunIntensity: 3.15, skyTop: '#71a8cb', skyBottom: '#e9eee6' },
-    { name: 'DUSK', sun: new THREE.Vector3(0.42, 0.28, -0.86), sunColor: '#ffb56f', hemi: 0.64, ambient: 0.08, fog: '#c48e70', density: 0.0011, sunIntensity: 1.45, skyTop: '#3b5872', skyBottom: '#e0a17a' },
-    { name: 'NIGHT', sun: new THREE.Vector3(0.25, 0.12, -0.7), sunColor: '#a4bde5', hemi: 0.19, ambient: 0.025, fog: '#111c27', density: 0.00135, sunIntensity: 0.34, skyTop: '#08111c', skyBottom: '#273748' },
+    { name: 'DAY', hour: 12 },
+    { name: 'DUSK', hour: 18.4 },
+    { name: 'NIGHT', hour: 0.5 },
   ];
-  let currentPreset = -1;
-  const applyLighting = (presetIndex) => {
-    const index = ((presetIndex % presets.length) + presets.length) % presets.length;
-    if (index === currentPreset) return presets[index];
-    currentPreset = index;
-    const preset = presets[index];
-    sun.position.copy(preset.sun).multiplyScalar(120);
-    sun.color.set(preset.sunColor);
-    sun.intensity = preset.sunIntensity;
-    hemisphere.intensity = preset.hemi;
-    ambient.intensity = preset.ambient;
-    hemisphere.color.set(preset.skyTop);
-    hemisphere.groundColor.set(preset.skyBottom);
-    sky.material.uniforms.sunPosition.value.copy(preset.sun).multiplyScalar(1000);
-    sky.material.uniforms.turbidity.value = index === 2 ? 18 : index === 1 ? 10 : 7.5;
-    sky.material.uniforms.rayleigh.value = index === 2 ? 0.3 : index === 1 ? 2.8 : 2.25;
-    scene.fog = new THREE.FogExp2(preset.fog, preset.density);
-    if (index === 2) {
-      scene.environmentIntensity = 0.18;
-    } else if (index === 1) {
-      scene.environmentIntensity = 0.46;
-    } else {
-      scene.environmentIntensity = 0.58;
-    }
-    return preset;
-  };
+  const weatherFogScale = { CLEAR: 1, CLOUDY: 1.65, RAIN: 2.2, FOG: 9.5 };
+  const daySun = new THREE.Color('#fff0d9');
+  const duskSun = new THREE.Color('#ff9d61');
+  const nightSun = new THREE.Color('#9ab6df');
+  const dayHemiSky = new THREE.Color('#74a7c8');
+  const nightHemiSky = new THREE.Color('#9bb8dd');
+  const dayGround = new THREE.Color('#e5e9df');
+  const nightGround = new THREE.Color('#182231');
+  const dayFog = new THREE.Color('#b8cbd0');
+  const nightFog = new THREE.Color('#101b28');
+  const duskFog = new THREE.Color('#cf9270');
+  const fog = new THREE.FogExp2('#101b28', 0.001);
+  let currentPreset = 0;
+  let currentHours = 12;
+  let currentWeather = 'CLEAR';
+  let daylight = 1;
+  let warmHorizon = 0;
 
-  return { sky, sun, hemisphere, ambient, applyLighting, presets, get currentPreset() { return currentPreset; }, pmrem, environmentTexture };
+  const getTimeLabel = (hours = currentHours) => calculateSolarState(hours).label;
+  const applyTime = (hours) => {
+    const solar = calculateSolarState(hours);
+    currentHours = solar.hour;
+    daylight = solar.daylight;
+    warmHorizon = solar.warmHorizon;
+    const solarElevation = solar.elevation;
+    const azimuth = ((currentHours - 6) / 24) * Math.PI * 2;
+    const horizontal = Math.sqrt(Math.max(0, 1 - solarElevation * solarElevation));
+    const sunDirection = new THREE.Vector3(
+      Math.cos(azimuth) * horizontal,
+      clamp(solarElevation, -0.22, 1),
+      Math.sin(azimuth) * horizontal,
+    ).normalize();
+    sun.position.copy(sunDirection).multiplyScalar(120);
+    sun.color.copy(nightSun).lerp(daySun, daylight).lerp(duskSun, warmHorizon * 0.72);
+    sun.intensity = 0.035 + daylight * 3.05 + warmHorizon * 0.32;
+    hemisphere.intensity = 0.12 + daylight * 1.08;
+    ambient.intensity = 0.025 + daylight * 0.095;
+    hemisphere.color.copy(nightHemiSky).lerp(dayHemiSky, daylight);
+    hemisphere.groundColor.copy(nightGround).lerp(dayGround, daylight);
+    sky.material.uniforms.sunPosition.value.copy(sunDirection).multiplyScalar(1000);
+    sky.material.uniforms.turbidity.value = 8 + (1 - daylight) * 8 + warmHorizon * 3;
+    sky.material.uniforms.rayleigh.value = 0.35 + daylight * 1.9 + warmHorizon * 0.8;
+    fog.color.copy(nightFog).lerp(dayFog, daylight).lerp(duskFog, warmHorizon * 0.5);
+    fog.density = (0.00046 + (1 - daylight) * 0.00055) * weatherFogScale[currentWeather];
+    scene.fog = fog;
+    scene.environmentIntensity = 0.15 + daylight * 0.43;
+    currentPreset = solar.label === 'DAY' ? 0 : solar.label === 'DUSK' ? 1 : 2;
+    return solar;
+  };
+  const applyLighting = (presetIndex) => {
+    const index = ((Math.trunc(presetIndex) % presets.length) + presets.length) % presets.length;
+    return applyTime(presets[index].hour);
+  };
+  const setWeather = (weather) => {
+    const next = String(weather).toUpperCase();
+    if (!(next in weatherFogScale)) return false;
+    currentWeather = next;
+    applyTime(currentHours);
+    return true;
+  };
+  applyTime(12);
+
+  return {
+    sky,
+    sun,
+    hemisphere,
+    ambient,
+    applyLighting,
+    applyTime,
+    setWeather,
+    getTimeLabel,
+    presets,
+    get currentPreset() { return currentPreset; },
+    get currentHours() { return currentHours; },
+    get daylight() { return daylight; },
+    pmrem,
+    environmentTexture,
+  };
 }
 
 export function createEnvironment(scene, renderer) {
@@ -550,6 +650,7 @@ export function createEnvironment(scene, renderer) {
     terrain.push(buildTerrain(scene, start, Math.min(ROAD_TO, start + TERRAIN_CHUNK_LENGTH)));
   }
   buildTrees(scene);
+  const cloudLayer = buildCloudLayer(scene);
   buildRoadSign(scene, 115, 3.7, 'A 71', 'NÜRNBERG  ·  3 km', 5.4);
   buildRoadSign(scene, 772, 3.7, 'E 45', 'NORTH  ·  18 km', 5.4);
   buildOverpass(scene, 445);
@@ -568,13 +669,26 @@ export function createEnvironment(scene, renderer) {
     shoulderMaterial.metalness = wetness * 0.12;
     return wetness;
   };
+  let currentWeather = 'CLEAR';
+  const setWeather = (weather) => {
+    const next = String(weather).toUpperCase();
+    if (!['CLEAR', 'CLOUDY', 'RAIN', 'FOG'].includes(next)) return false;
+    currentWeather = next;
+    lighting.setWeather(next);
+    cloudLayer.visible = next !== 'CLEAR';
+    setWetness(next === 'RAIN' ? 0.86 : next === 'CLOUDY' ? 0.08 : 0);
+    return true;
+  };
 
   return {
     road,
     terrain,
     roadMaterial,
+    clouds: cloudLayer,
     lighting,
     setWetness,
+    setWeather,
+    get weather() { return currentWeather; },
     centerX: trackCenterX,
     height: trackHeight,
     range: { start: ROAD_FROM, end: ROAD_TO },

@@ -27,11 +27,25 @@ test('original tractor-trailer assembly contains a separate articulated 3D rig',
   assert.equal(vehicle.wheels.length, 6, 'tractor has front and dual rear wheel positions');
   assert.equal(vehicle.trailerWheels.length, 6, 'three trailer axles have paired wheel positions');
   assert.equal(vehicle.headlightTargets.length, 2);
+  assert.equal(vehicle.wipers.length, 2, 'both windshield blades are animated pivots');
+  assert.equal(vehicle.brakeLights.length, 4, 'tractor and trailer brake lamps are independently controlled');
+  assert.equal(vehicle.reverseLights.length, 4, 'tractor and trailer reverse lamps are independently controlled');
+  assert.equal(vehicle.indicators.left.length, 4, 'front, side and rear indicators are grouped per side');
   assert.ok(vehicle.chassis.userData.staticSourceMeshCount > 150, 'cab, frame, cockpit, mirrors, and hardware preserve detailed source geometry');
   assert.ok(vehicle.trailerRoot.userData.staticSourceMeshCount > 200, 'curtainsider stays, chassis, lamps, and hardware remain modeled');
   assert.ok(vehicle.chassis.userData.staticBatchCount < 40 && vehicle.trailerRoot.userData.staticBatchCount < 24, 'static detail is merged into mobile-friendly draw batches');
   assert.ok(vehicle.chassis.children.length < 80, 'static batching reduces the per-frame scene graph');
   assert.ok(scene.children.length > 1);
+});
+
+test('provided mirror targets stay as live, independently rendered cab mirrors', () => {
+  globalThis.document ??= { createElement: (tag) => (tag === 'canvas' ? makeCanvas() : {}) };
+  const scene = new THREE.Scene();
+  const mirrorTargets = Array.from({ length: 3 }, () => ({ texture: new THREE.Texture() }));
+  const vehicle = buildVehicle(scene, { mirrorTargets });
+  assert.equal(vehicle.mirrorSurfaces.length, 3);
+  assert.ok(vehicle.mirrorSurfaces.every((surface) => surface.material.map?.isTexture));
+  mirrorTargets.forEach(({ texture }) => texture.dispose());
 });
 
 test('truck assembly geometry has finite bounds and provides a lit cockpit display', () => {

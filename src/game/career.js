@@ -1,7 +1,7 @@
 export const DEMO_JOBS = Object.freeze([
-  Object.freeze({ id: 'machine-parts', cargo: 'Machine components', detail: 'Palletized spares · 8.2 t', reward: 420, distanceKm: 1.2 }),
-  Object.freeze({ id: 'chilled-produce', cargo: 'Chilled produce', detail: 'Refrigerated freight · 9.6 t', reward: 520, distanceKm: 1.8 }),
-  Object.freeze({ id: 'building-supplies', cargo: 'Building supplies', detail: 'Secured industrial load · 12.5 t', reward: 610, distanceKm: 2.4 }),
+  Object.freeze({ id: 'machine-parts', cargo: 'Machine components', detail: 'Palletized spares · 8.2 t', massKg: 8200, reward: 420, distanceKm: 1.2 }),
+  Object.freeze({ id: 'chilled-produce', cargo: 'Chilled produce', detail: 'Refrigerated freight · 9.6 t', massKg: 9600, reward: 520, distanceKm: 1.8 }),
+  Object.freeze({ id: 'building-supplies', cargo: 'Building supplies', detail: 'Secured industrial load · 12.5 t', massKg: 12500, reward: 610, distanceKm: 2.4 }),
 ]);
 
 const BALANCE_KEY = 'faizan-truck-career-euros';

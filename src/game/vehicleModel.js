@@ -32,6 +32,17 @@ function box(parent, size, position, material, radius = 0, name = '') {
   return mesh;
 }
 
+function signalLamp(parent, size, position, color, emissive, name) {
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    emissive,
+    emissiveIntensity: 0.04,
+    metalness: 0.12,
+    roughness: 0.2,
+  });
+  return box(parent, size, position, material, 0.035, name);
+}
+
 function sphere(parent, radius, position, scale, material, segments = 18) {
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, segments, Math.max(10, Math.round(segments * 0.7))), material);
   mesh.position.set(...position);
@@ -369,7 +380,7 @@ function addCabInterior(parent, display) {
   return { steeringPivot, selector, display };
 }
 
-function addCabShell(parent, display) {
+function addCabShell(parent, display, mirrorTargets = []) {
   // Side skins are custom silhouette meshes with cut-out side glass, not box placeholders.
   sidePanel(parent, -1);
   sidePanel(parent, 1);
@@ -401,10 +412,16 @@ function addCabShell(parent, display) {
   tube(parent, [[-1.06, 2.71, 3.26], [0, 2.69, 3.27], [1.06, 2.71, 3.26]], 0.038, windowRubber, 18);
   tube(parent, [[0, 2.70, 3.27], [0, 3.10, 2.89], [0, 3.55, 2.43]], 0.018, paintLight, 20);
 
-  // Two articulated wiper arms and blades sit on the interior face of the glass.
+  // Functional pivoted wipers. Their blades move across the windshield when enabled.
+  const wipers = [];
   for (const side of [-1, 1]) {
-    tube(parent, [[side * 0.20, 2.73, 3.19], [side * 0.52, 2.76, 3.10], [side * 0.83, 2.81, 3.00]], 0.014, graphite, 12);
-    tube(parent, [[side * 0.83, 2.81, 3.00], [side * 0.99, 2.78, 2.93], [side * 1.08, 2.76, 2.90]], 0.012, black, 10);
+    const pivot = new THREE.Group();
+    pivot.name = side < 0 ? 'Left windshield wiper pivot' : 'Right windshield wiper pivot';
+    pivot.position.set(side * 0.20, 2.73, 3.19);
+    parent.add(pivot);
+    tube(pivot, [[0, 0, 0], [side * 0.32, 0.03, -0.09], [side * 0.63, 0.08, -0.19]], 0.014, graphite, 12);
+    tube(pivot, [[side * 0.63, 0.08, -0.19], [side * 0.76, 0.05, -0.28], [side * 0.88, 0.03, -0.29]], 0.012, black, 10);
+    wipers.push(pivot);
   }
 
   // Front body panel below the windscreen and a deep European-style bumper.
@@ -422,16 +439,21 @@ function addCabShell(parent, display) {
 
   // Paired projector headlamp assemblies with separate running-light and amber chambers.
   const headlightTargets = [];
+  const frontIndicators = { left: [], right: [] };
+  const sideIndicators = { left: [], right: [] };
   for (const side of [-1, 1]) {
+    const sideName = side < 0 ? 'left' : 'right';
     box(parent, [0.46, 0.57, 0.11], [side * 0.92, 2.02, 3.37], graphite, 0.09, 'Headlight housing');
     box(parent, [0.32, 0.40, 0.075], [side * 0.92, 2.03, 3.438], lampLens, 0.06, 'Projector lens');
     box(parent, [0.25, 0.045, 0.022], [side * 0.92, 2.18, 3.487], new THREE.MeshStandardMaterial({ color: '#f2ead6', emissive: '#fff3cf', emissiveIntensity: 0.5 }), 0.02, 'LED running strip');
-    box(parent, [0.25, 0.055, 0.028], [side * 0.92, 1.87, 3.485], amberLens, 0.02, 'Indicator lens');
+    frontIndicators[sideName].push(signalLamp(parent, [0.25, 0.055, 0.028], [side * 0.92, 1.87, 3.485], '#8b5618', '#ff8a20', `${sideName} front indicator`));
     box(parent, [0.23, 0.12, 0.08], [side * 1.08, 1.24, 3.40], lampLens, 0.04, 'Fog lamp');
     const light = new THREE.SpotLight('#fff0cf', 0, 68, Math.PI / 8, 0.45, 1.45);
     light.position.set(side * 0.92, 2.05, 3.48);
     light.target.position.set(side * 0.92, 1.3, 26);
     light.castShadow = false;
+    light.userData.lowBeamIntensity = 62;
+    light.userData.highBeamIntensity = 116;
     parent.add(light, light.target);
     headlightTargets.push(light);
   }
@@ -447,20 +469,43 @@ function addCabShell(parent, display) {
     box(parent, [0.24, 0.22, 1.92], [side * 1.10, 3.52, -0.73], paintLight, 0.08, 'Roof side deflector');
   }
 
-  // Extended arms, primary mirrors and lower convex mirrors.
+  // Extended arms and live rear-facing mirror render targets.
+  const mirrorSurfaces = [];
   for (const side of [-1, 1]) {
+    const mirrorIndex = side < 0 ? 0 : 1;
     rod(parent, [side * 1.19, 2.87, 2.34], [side * 1.43, 2.95, 2.54], 0.035, graphite);
     rod(parent, [side * 1.43, 2.95, 2.54], [side * 1.47, 2.68, 2.58], 0.029, chrome);
     box(parent, [0.22, 0.59, 0.22], [side * 1.48, 2.62, 2.60], paintDark, 0.09, 'Primary mirror housing');
-    box(parent, [0.19, 0.47, 0.025], [side * 1.48, 2.62, 2.72], new THREE.MeshPhysicalMaterial({ color: '#9abdc1', metalness: 0.78, roughness: 0.12, side: THREE.DoubleSide }), 0.055, 'Mirror glass');
+    const renderTarget = mirrorTargets[mirrorIndex];
+    const mirrorMaterial = renderTarget
+      ? new THREE.MeshBasicMaterial({ map: renderTarget.texture, toneMapped: false, side: THREE.DoubleSide })
+      : new THREE.MeshPhysicalMaterial({ color: '#9abdc1', metalness: 0.78, roughness: 0.12, side: THREE.DoubleSide });
+    const mirrorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.43), mirrorMaterial);
+    mirrorGlass.position.set(side * 1.48, 2.62, 2.723);
+    mirrorGlass.renderOrder = 3;
+    mirrorGlass.name = side < 0 ? 'Live driver-side rear-view mirror' : 'Live passenger-side rear-view mirror';
+    parent.add(mirrorGlass);
+    mirrorSurfaces.push(mirrorGlass);
     rod(parent, [side * 1.46, 2.44, 2.61], [side * 1.56, 2.30, 2.65], 0.022, chrome);
     sphere(parent, 0.095, [side * 1.56, 2.22, 2.65], [1.18, 0.76, 0.68], paintDark, 16);
     box(parent, [0.02, 0.025, 0.13], [side * 1.57, 2.22, 2.725], chrome, 0.008, 'Convex mirror rim');
   }
+  if (mirrorTargets[2]) {
+    const rearViewMirror = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.44, 0.12),
+      new THREE.MeshBasicMaterial({ map: mirrorTargets[2].texture, toneMapped: false, side: THREE.DoubleSide }),
+    );
+    rearViewMirror.position.set(0, 3.20, 2.38);
+    rearViewMirror.renderOrder = 3;
+    rearViewMirror.name = 'Cabin interior rear-view mirror display';
+    parent.add(rearViewMirror);
+    mirrorSurfaces.push(rearViewMirror);
+  }
 
   // Side turn markers and a metal step tread with perforation highlights.
   for (const side of [-1, 1]) {
-    box(parent, [0.10, 0.15, 0.31], [side * 1.24, 1.33, 2.95], amberLens, 0.04, 'Side indicator');
+    const sideName = side < 0 ? 'left' : 'right';
+    sideIndicators[sideName].push(signalLamp(parent, [0.10, 0.15, 0.31], [side * 1.24, 1.33, 2.95], '#8b5618', '#ff8a20', `${sideName} side indicator`));
     box(parent, [0.58, 0.13, 0.62], [side * 1.26, 1.00, 0.30], graphite, 0.04, 'Cab step');
     for (let i = 0; i < 6; i += 1) {
       box(parent, [0.025, 0.012, 0.45], [side * 1.26, 1.073, 0.06 + i * 0.09], chrome, 0.004, 'Step tread');
@@ -468,10 +513,17 @@ function addCabShell(parent, display) {
   }
 
   const interiorParts = addCabInterior(parent, display);
-  return { interiorParts, headlightTargets };
+  return {
+    interiorParts,
+    headlightTargets,
+    frontIndicators,
+    sideIndicators,
+    mirrorSurfaces,
+    wipers,
+  };
 }
 
-function buildTractor(scene, wheelGeometries) {
+function buildTractor(scene, wheelGeometries, mirrorTargets = []) {
   const root = new THREE.Group();
   root.name = 'FAIZAN 6x2 Euro tractor';
   const chassis = new THREE.Group();
@@ -528,7 +580,7 @@ function buildTractor(scene, wheelGeometries) {
   }
 
   const display = makeDisplayTexture();
-  const cab = addCabShell(chassis, display);
+  const cab = addCabShell(chassis, display, mirrorTargets);
 
   const wheels = [];
   for (const side of [-1, 1]) {
@@ -548,18 +600,36 @@ function buildTractor(scene, wheelGeometries) {
     box(chassis, [0.05, 0.64, 0.65], [side * 1.33, 0.68, -3.45], black, 0.05, 'Drive axle mudflap');
   }
 
-  const dayRunning = new THREE.Group();
-  dayRunning.name = 'Animated lighting fixtures';
-  chassis.add(dayRunning);
-  const rearLights = [];
+  const brakeLights = [];
+  const reverseLights = [];
+  const rearIndicators = { left: [], right: [] };
   for (const side of [-1, 1]) {
+    const sideName = side < 0 ? 'left' : 'right';
     box(chassis, [0.12, 0.22, 0.08], [side * 0.90, 0.85, -3.93], tailLens, 0.035, 'Rear tractor marker');
-    rearLights.push(chassis.children[chassis.children.length - 1]);
+    brakeLights.push(signalLamp(chassis, [0.12, 0.13, 0.06], [side * 0.90, 0.97, -3.985], '#5e1414', '#ff3529', 'Tractor brake lamp'));
+    reverseLights.push(signalLamp(chassis, [0.12, 0.08, 0.06], [side * 0.90, 0.79, -3.985], '#493b25', '#fff0c4', 'Tractor reverse lamp'));
+    rearIndicators[sideName].push(signalLamp(chassis, [0.12, 0.085, 0.06], [side * 0.90, 0.65, -3.985], '#69400f', '#ff982c', `${sideName} tractor rear indicator`));
   }
+  const signalMeshes = [
+    ...brakeLights,
+    ...reverseLights,
+    ...rearIndicators.left,
+    ...rearIndicators.right,
+    ...cab.frontIndicators.left,
+    ...cab.frontIndicators.right,
+    ...cab.sideIndicators.left,
+    ...cab.sideIndicators.right,
+  ];
 
   root.position.set(2.9, 0, 0);
   root.updateMatrixWorld(true);
-  mergeStaticMeshes(chassis, [cab.interiorParts.steeringPivot, cab.interiorParts.selector]);
+  mergeStaticMeshes(chassis, [
+    cab.interiorParts.steeringPivot,
+    cab.interiorParts.selector,
+    ...cab.mirrorSurfaces,
+    ...cab.wipers,
+    ...signalMeshes,
+  ]);
   scene.add(root);
   return {
     root,
@@ -568,7 +638,14 @@ function buildTractor(scene, wheelGeometries) {
     steering: cab.interiorParts.steeringPivot,
     gearSelector: cab.interiorParts.selector,
     headlightTargets: cab.headlightTargets,
-    rearLights,
+    mirrorSurfaces: cab.mirrorSurfaces,
+    wipers: cab.wipers,
+    brakeLights,
+    reverseLights,
+    indicators: {
+      left: [...cab.frontIndicators.left, ...cab.sideIndicators.left, ...rearIndicators.left],
+      right: [...cab.frontIndicators.right, ...cab.sideIndicators.right, ...rearIndicators.right],
+    },
     display,
   };
 }
@@ -654,12 +731,16 @@ function buildTrailer(scene, wheelGeometries) {
     }
   }
 
-  // Tail light clusters and reflective red/white chevrons.
+  // Working trailer brake, indicator and reverse lamps use individually animated materials.
+  const brakeLights = [];
+  const reverseLights = [];
+  const indicators = { left: [], right: [] };
   for (const side of [-1, 1]) {
+    const sideName = side < 0 ? 'left' : 'right';
     box(root, [0.34, 0.54, 0.11], [side * 0.98, 1.46, -14.18], graphite, 0.045, 'Tail-lamp housing');
-    box(root, [0.25, 0.20, 0.05], [side * 0.98, 1.57, -14.25], tailLens, 0.035, 'Rear brake lamp');
-    box(root, [0.23, 0.10, 0.05], [side * 0.98, 1.40, -14.25], amberLens, 0.025, 'Rear indicator lamp');
-    box(root, [0.20, 0.08, 0.05], [side * 0.98, 1.29, -14.25], lampLens, 0.02, 'Reverse lamp');
+    brakeLights.push(signalLamp(root, [0.25, 0.20, 0.05], [side * 0.98, 1.57, -14.25], '#5e1414', '#ff3529', 'Trailer brake lamp'));
+    indicators[sideName].push(signalLamp(root, [0.23, 0.10, 0.05], [side * 0.98, 1.40, -14.25], '#69400f', '#ff982c', `Trailer ${sideName} indicator`));
+    reverseLights.push(signalLamp(root, [0.20, 0.08, 0.05], [side * 0.98, 1.29, -14.25], '#493b25', '#fff0c4', 'Trailer reverse lamp'));
   }
   box(root, [2.42, 0.12, 0.12], [0, 1.10, -14.18], warmMetal, 0.025, 'Rear reflective bar');
   for (let i = 0; i < 12; i += 1) {
@@ -671,14 +752,26 @@ function buildTrailer(scene, wheelGeometries) {
 
   root.position.set(2.9, 0, -3.25);
   root.updateMatrixWorld(true);
-  mergeStaticMeshes(root, trailerWheels.map((wheel) => wheel.pivot));
+  const dynamicLamps = [...brakeLights, ...reverseLights, ...indicators.left, ...indicators.right];
+  mergeStaticMeshes(root, [...trailerWheels.map((wheel) => wheel.pivot), ...dynamicLamps]);
   scene.add(root);
-  return { root, wheels: trailerWheels };
+  return { root, wheels: trailerWheels, brakeLights, reverseLights, indicators };
 }
 
-export function buildVehicle(scene) {
+export function buildVehicle(scene, { mirrorTargets = [] } = {}) {
   const wheelGeometries = createWheelGeometrySet();
-  const tractor = buildTractor(scene, wheelGeometries);
+  const tractor = buildTractor(scene, wheelGeometries, mirrorTargets);
   const trailer = buildTrailer(scene, wheelGeometries);
-  return { ...tractor, trailerRoot: trailer.root, trailerWheels: trailer.wheels, trailerLength: 13.35 };
+  return {
+    ...tractor,
+    trailerRoot: trailer.root,
+    trailerWheels: trailer.wheels,
+    trailerLength: 13.35,
+    brakeLights: [...tractor.brakeLights, ...trailer.brakeLights],
+    reverseLights: [...tractor.reverseLights, ...trailer.reverseLights],
+    indicators: {
+      left: [...tractor.indicators.left, ...trailer.indicators.left],
+      right: [...tractor.indicators.right, ...trailer.indicators.right],
+    },
+  };
 }

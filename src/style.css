@@ -10,9 +10,9 @@
   --panel: rgba(8, 18, 24, 0.78);
   --panel-strong: rgba(7, 17, 23, 0.93);
   --line: rgba(219, 234, 227, 0.14);
-  --gold: #d6a24c;
-  --gold-bright: #f0bf69;
-  --green: #a9ca9b;
+  --gold: #b14fd1;
+  --gold-bright: #f06a7b;
+  --green: #b59bdd;
 }
 
 * { box-sizing: border-box; }
@@ -213,6 +213,44 @@ button { font: inherit; }
 .shortcut b { color: #e7ece3; font-size: 8px; letter-spacing: .1em; }
 .shortcut:hover, .shortcut.lit { border-color: rgba(224, 175, 92, .56); background: rgba(22, 35, 39, .81); }
 .shortcut.lit svg { color: var(--gold-bright); filter: drop-shadow(0 0 6px rgba(240, 191, 105, .3)); }
+.vehicle-tools {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(227, 212, 238, .12);
+  background: rgba(7, 15, 22, .42);
+  backdrop-filter: blur(9px);
+  pointer-events: auto;
+}
+.tool-button {
+  min-width: 43px;
+  height: 36px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 5px;
+  border: 1px solid rgba(227, 239, 230, .13);
+  background: rgba(10, 20, 27, .72);
+  color: #c2c9cc;
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  cursor: pointer;
+}
+.tool-button svg { color: #abb7c0; }
+.tool-button.active { border-color: rgba(210, 94, 196, .62); background: rgba(104, 36, 103, .43); color: #f4b7e8; }
+.tool-button.active svg { color: #f4b7e8; }
+.tool-button.active.warning { border-color: rgba(243, 95, 111, .68); background: rgba(113, 28, 42, .45); color: #ff9ba5; }
+.control-button.tool-horn { width: 43px; height: 36px; border-radius: 7px; gap: 1px; padding: 0; background: rgba(57, 29, 42, .72); }
+.control-button.tool-horn svg { width: 16px; height: 16px; color: #ee9aa8; }
+.control-button.tool-horn span { font-size: 6px; color: #dfc3c7; }
 
 .lower-hud {
   position: absolute;
@@ -282,6 +320,9 @@ button { font: inherit; }
 .gear-selector button { width: 30px; height: 28px; border: 1px solid transparent; background: transparent; color: #9aa9a5; font-size: 11px; font-weight: 800; cursor: pointer; }
 .gear-selector button:hover { color: #edf0e6; }
 .gear-selector button.selected { border-color: rgba(215, 165, 80, .55); background: rgba(212, 159, 71, .14); color: var(--gold-bright); }
+.manual-shift { display: flex; align-items: center; gap: 3px; margin-bottom: 8px; padding: 4px; border: 1px solid rgba(210, 94, 196, .28); background: rgba(25, 14, 29, .76); color: #eab5e6; font-size: 8px; font-weight: 800; }
+.manual-shift button { width: 23px; height: 24px; border: 1px solid rgba(231, 240, 232, .12); background: rgba(255,255,255,.045); color: #f1c5eb; font-size: 15px; cursor: pointer; }
+.manual-shift span { min-width: 23px; text-align: center; }
 .pause-button { min-width: 82px; height: 40px; margin-bottom: 8px; display: flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid rgba(232, 240, 232, .18); background: rgba(7, 18, 24, .73); color: #e3e9df; cursor: pointer; font-size: 8px; font-weight: 800; letter-spacing: .16em; backdrop-filter: blur(10px); }
 .pause-button svg { color: var(--gold-bright); }
 .pause-button:hover, .pause-button.paused { border-color: rgba(214, 162, 76, .55); }
@@ -373,6 +414,33 @@ button { font: inherit; }
 .setting-row > span { color: #9aaba5; font-size: 8px; font-weight: 800; letter-spacing: .17em; }
 .setting-row button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: #e2e9df; font-size: 9px; font-weight: 800; letter-spacing: .12em; cursor: pointer; }
 .setting-row button svg:first-child { color: var(--gold-bright); }
+.settings-panel { max-height: min(92dvh, 820px); overflow-y: auto; scrollbar-color: rgba(177, 79, 209, .48) rgba(255,255,255,.04); }
+.segmented-options { display: inline-flex; gap: 4px; }
+.segmented-options button {
+  min-width: 65px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid rgba(231, 240, 232, .14);
+  background: rgba(255,255,255,.025);
+  color: #9baaa5;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .1em;
+  cursor: pointer;
+}
+.segmented-options button.selected { border-color: rgba(210, 94, 196, .58); background: rgba(104, 36, 103, .2); color: #f0b4e5; }
+.range-setting { display: block; margin: 12px 0; }
+.range-setting > span { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #9aaba5; font-size: 8px; letter-spacing: .13em; }
+.range-setting > span b { font-size: inherit; font-weight: 800; }
+.range-setting output { color: #e7c2ed; font-size: 8px; font-variant-numeric: tabular-nums; }
+.range-setting input[type="range"] { display: block; width: 100%; height: 18px; margin: 4px 0 0; accent-color: #cb59bd; cursor: pointer; }
+.audio-mixer { margin-top: 12px; padding: 11px 13px 5px; border: 1px solid rgba(231, 240, 232, .10); background: rgba(255,255,255,.022); }
+.audio-mixer .quality-label { align-items: center; margin-bottom: 7px; }
+.audio-mixer .quality-label span { display: inline-flex; align-items: center; gap: 6px; }
+.audio-mixer .quality-label svg { color: #d278c5; }
+.audio-mixer .quality-label b { font-size: 7px; }
+.volume-setting { margin: 6px 0; }
+.volume-setting input[type="range"] { height: 14px; margin-top: 0; }
 .settings-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 17px; color: #879993; font-size: 9px; line-height: 1.45; }
 .settings-note svg { flex: 0 0 auto; color: #9eb58f; }
 .settings-note a { color: #d9b36f; text-decoration-color: rgba(217, 179, 111, .45); text-underline-offset: 2px; }
@@ -461,6 +529,12 @@ button { font: inherit; }
   .route-card-foot { font-size: 5px; }
   .route-card-foot svg { width: 9px; }
   .right-shortcuts { top: 49%; right: 8px; gap: 5px; }
+  .vehicle-tools { top: 45%; gap: 3px; padding: 3px; }
+  .tool-button { min-width: 35px; height: 31px; padding: 0 3px; font-size: 6px; }
+  .tool-button svg { width: 12px; height: 12px; }
+  .control-button.tool-horn { width: 35px; height: 31px; }
+  .manual-shift { gap: 1px; margin-bottom: 2px; padding: 2px; }
+  .manual-shift button { width: 18px; height: 20px; font-size: 12px; }
   .shortcut { width: 42px; min-height: 42px; gap: 2px; }
   .shortcut svg { width: 14px; height: 14px; }
   .shortcut span { font-size: 5px; }

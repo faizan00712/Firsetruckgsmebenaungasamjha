@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Bell,
   Briefcase,
   Camera,
   Check,
@@ -15,28 +16,43 @@ import {
   MapPin,
   Pause,
   Play,
+  Power,
   RotateCcw,
   Settings2,
   Sun,
+  Volume2,
+  Wind,
   Truck,
   X,
 } from 'lucide-react';
 import { createDelivery, DEMO_JOBS, formatEuro, getDeliveryProgress, readCareerSave, settleDelivery, writeCareerSave } from './game/career.js';
 import { TruckGame } from './game/TruckGame.js';
+import { AUDIO_MIX_DEFAULTS, readAudioMix } from './game/audio.js';
 
 const initialTelemetry = {
   speedKmh: 0,
   rpm: 720,
   gear: 1,
   gearMode: 'D',
+  transmissionMode: 'AUTO',
+  engineOn: true,
+  cargoMassKg: 0,
   fuel: 620,
   fuelPercent: 100,
   distanceKm: 0,
   damage: 0,
   view: 'FOLLOW',
   timeOfDay: 'DAY',
+  timeHours: 10.5,
+  timeDisplay: '10:30',
+  timeCycleEnabled: true,
+  timeScale: 1,
   weather: 'CLEAR',
   headlights: false,
+  highBeam: false,
+  wipersOn: false,
+  indicatorMode: 'OFF',
+  steeringSensitivity: 1,
   trafficCount: 0,
   trafficReady: false,
   offRoad: false,
@@ -52,8 +68,12 @@ function persistBrowserCareerSave(save) {
   try { return writeCareerSave(save, window.localStorage); } catch { return false; }
 }
 
+function readBrowserAudioMix() {
+  try { return readAudioMix(window.localStorage); } catch { return { ...AUDIO_MIX_DEFAULTS }; }
+}
+
 function Speedometer({ speed, gearMode, gear }) {
-  const max = 120;
+  const max = 90;
   const progress = Math.min(1, Math.max(0, speed / max));
   const arcLength = 224;
   return (
@@ -102,6 +122,7 @@ function App() {
   const canvasHost = useRef(null);
   const game = useRef(null);
   const [telemetry, setTelemetry] = useState(initialTelemetry);
+  const [audioMix, setAudioMixState] = useState(() => readBrowserAudioMix());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paused, setPaused] = useState(false);
   const [toast, setToast] = useState('');
@@ -170,13 +191,21 @@ function App() {
       }
       if (event.code === 'KeyR') game.current?.setGearMode('R');
       if (event.code === 'KeyN') game.current?.setGearMode('N');
+      if (event.code === 'KeyE') game.current?.toggleEngine();
+      if (event.code === 'KeyK') game.current?.toggleWipers();
+      if (event.code === 'KeyX') game.current?.setIndicatorMode('HAZARD');
+      if (event.code === 'KeyH') game.current?.setHorn(true);
+      if (event.code === 'BracketRight' || event.code === 'Equal') game.current?.shiftGear(1);
+      if (event.code === 'BracketLeft' || event.code === 'Minus') game.current?.shiftGear(-1);
     };
     const onKeyUp = (event) => {
       activeKeys.delete(event.code);
+      if (event.code === 'KeyH') game.current?.setHorn(false);
       updateKeys();
     };
     const onBlur = () => {
       activeKeys.clear();
+      game.current?.setHorn(false);
       updateKeys();
     };
     window.addEventListener('keydown', onKeyDown, { passive: false });
@@ -191,6 +220,11 @@ function App() {
 
   const press = (name, value = 1) => () => game.current?.setControl(name, value);
   const release = (name) => () => game.current?.setControl(name, 0);
+  const changeAudioMix = (channel, value) => {
+    const next = { ...audioMix, [channel]: Number(value) };
+    setAudioMixState(next);
+    game.current?.setAudioMix({ [channel]: next[channel] });
+  };
   const togglePause = () => {
     setPaused((value) => {
       const next = !value;
@@ -212,6 +246,7 @@ function App() {
   const chooseJob = (job) => {
     const delivery = createDelivery(job.id, telemetry.distanceKm);
     if (!delivery || deliveredJobs.includes(delivery.id)) return;
+    game.current?.setCargoMass(delivery.massKg);
     setActiveJob(delivery);
     setJobOpen(false);
     showToast(`${job.cargo.toUpperCase()} · DELIVERY ACCEPTED`);
@@ -222,6 +257,7 @@ function App() {
     setCareerBalance(result.save.balance);
     setDeliveredJobs(result.save.deliveredJobs);
     persistBrowserCareerSave(result.save);
+    game.current?.setCargoMass(0);
     setActiveJob(null);
     showToast(`DELIVERY COMPLETE · ${formatEuro(result.reward)} EARNED`);
   };
@@ -244,10 +280,11 @@ function App() {
             <span className="route-name">A 71 <span>·</span> BAVARIA</span>
           </div>
           <div className="top-actions">
-            <button className="icon-button" onClick={() => game.current?.cycleLighting()} aria-label="Change time of day" title="Cycle day / dusk / night"><Sun size={17} /><span>{telemetry.timeOfDay}</span></button>
-            <button className={`icon-button ${telemetry.weather === 'RAIN' ? 'active' : ''}`} onClick={() => game.current?.toggleWeather()} aria-label="Toggle rain" title="Toggle rain"><CloudRain size={17} /><span>{telemetry.weather}</span></button>
+            <button className="icon-button" onClick={() => game.current?.cycleLighting()} aria-label="Change time of day" title={`Continuous time · ${telemetry.timeDisplay} · tap to advance`}><Sun size={17} /><span>{telemetry.timeDisplay}</span></button>
+            <button className={`icon-button ${telemetry.weather !== 'CLEAR' ? 'active' : ''}`} onClick={() => game.current?.toggleWeather()} aria-label="Cycle weather" title="Cycle clear, cloudy, rain and fog"><CloudRain size={17} /><span>{telemetry.weather}</span></button>
+            <button className={`icon-button engine-button ${telemetry.engineOn ? 'active' : ''}`} onClick={() => game.current?.toggleEngine()} aria-label={telemetry.engineOn ? 'Stop engine' : 'Start engine'} title={telemetry.engineOn ? 'Stop engine (E)' : 'Start engine (E)'}><Power size={16} /><span>{telemetry.engineOn ? 'ENGINE ON' : 'START'}</span></button>
             <button className="icon-button career-button" onClick={() => setJobOpen(true)} aria-label="Open career deliveries" title="Career and deliveries"><Briefcase size={16} /><span>CAREER · {formatEuro(careerBalance)}</span></button>
-            <button className="icon-button" onClick={() => setSettingsOpen(true)} aria-label="Open graphics settings" title="Graphics settings"><Settings2 size={18} /><span>SETUP</span></button>
+            <button className="icon-button" onClick={() => setSettingsOpen(true)} aria-label="Open simulator settings" title="Simulator settings"><Settings2 size={18} /><span>SETUP</span></button>
           </div>
         </header>
 
@@ -275,9 +312,18 @@ function App() {
           <button className="shortcut" onClick={() => game.current?.cycleCamera()} aria-label={`Change camera, current ${telemetry.view}`}>
             <Camera size={18} /><span>VIEW</span><b>{telemetry.view}</b>
           </button>
-          <button className={`shortcut ${telemetry.headlights ? 'lit' : ''}`} onClick={() => game.current?.toggleHeadlights()} aria-label="Toggle headlights">
-            <Lightbulb size={18} /><span>LIGHTS</span><b>{telemetry.headlights ? 'ON' : 'OFF'}</b>
+          <button className={`shortcut ${telemetry.headlights ? 'lit' : ''}`} onClick={() => game.current?.toggleHeadlights()} aria-label="Toggle low-beam headlights">
+            <Lightbulb size={18} /><span>LIGHTS</span><b>{telemetry.highBeam ? 'HIGH' : telemetry.headlights ? 'LOW' : 'OFF'}</b>
           </button>
+        </div>
+
+        <div className="vehicle-tools" aria-label="Truck controls">
+          <button className={`tool-button ${telemetry.indicatorMode === 'LEFT' ? 'active' : ''}`} onClick={() => game.current?.setIndicatorMode('LEFT')} aria-label="Toggle left indicator">LEFT</button>
+          <button className={`tool-button ${telemetry.indicatorMode === 'RIGHT' ? 'active' : ''}`} onClick={() => game.current?.setIndicatorMode('RIGHT')} aria-label="Toggle right indicator">RIGHT</button>
+          <button className={`tool-button ${telemetry.indicatorMode === 'HAZARD' ? 'active warning' : ''}`} onClick={() => game.current?.setIndicatorMode('HAZARD')} aria-label="Toggle hazard lights">HAZ</button>
+          <button className={`tool-button ${telemetry.wipersOn ? 'active' : ''}`} onClick={() => game.current?.toggleWipers()} aria-label="Toggle windshield wipers"><Wind size={15} /><span>WIPER</span></button>
+          <button className={`tool-button ${telemetry.highBeam ? 'active' : ''}`} onClick={() => game.current?.toggleHighBeam()} aria-label="Toggle high beams"><Lightbulb size={15} /><span>HIGH</span></button>
+          <ControlButton label="HORN" icon={Bell} className="tool-horn" onPress={() => game.current?.setHorn(true)} onRelease={() => game.current?.setHorn(false)} />
         </div>
 
         <div className="lower-hud">
@@ -300,11 +346,18 @@ function App() {
 
             <div className="right-hud">
             <div className="gear-selector" aria-label="Transmission selector">
-              <span className="gear-caption">TRANSMISSION</span>
+              <span className="gear-caption">{telemetry.transmissionMode ?? 'AUTO'} · RANGE</span>
               {['D', 'N', 'R'].map((mode) => (
                 <button key={mode} className={telemetry.gearMode === mode ? 'selected' : ''} onClick={() => game.current?.setGearMode(mode)} aria-label={`Select ${mode === 'D' ? 'drive' : mode === 'N' ? 'neutral' : 'reverse'} gear`}>{mode}</button>
               ))}
             </div>
+            {telemetry.transmissionMode === 'MANUAL' && telemetry.gearMode === 'D' && (
+              <div className="manual-shift" aria-label="Manual gear shifts">
+                <button onClick={() => game.current?.shiftGear(-1)} aria-label="Shift down">−</button>
+                <span>M{telemetry.gear}</span>
+                <button onClick={() => game.current?.shiftGear(1)} aria-label="Shift up">+</button>
+              </div>
+            )}
             <button className={`pause-button ${paused ? 'paused' : ''}`} onClick={togglePause} aria-label={paused ? 'Resume drive' : 'Pause drive'}>
               {paused ? <Play size={17} fill="currentColor" /> : <Pause size={17} fill="currentColor" />}
               <span>{paused ? 'RESUME' : 'PAUSE'}</span>
@@ -342,7 +395,7 @@ function App() {
                 <strong>{activeJob.cargo}</strong><small>{activeJob.detail}</small>
                 <div className="job-progress"><i style={{ width: `${deliveryProgress * 100}%` }} /></div>
                 <div className="job-tracker-foot"><span>{deliveryReady ? 'READY TO DELIVER' : `${(activeJob.distanceKm * (1 - deliveryProgress)).toFixed(1)} KM REMAINING`}</span></div>
-                <button className="job-cancel" onClick={() => { setActiveJob(null); setJobOpen(false); showToast('DELIVERY CANCELLED · NO FEE'); }}>ABANDON LOAD</button>
+                <button className="job-cancel" onClick={() => { game.current?.setCargoMass(0); setActiveJob(null); setJobOpen(false); showToast('DELIVERY CANCELLED · NO FEE'); }}>ABANDON LOAD</button>
               </div>
             ) : (
               <div className="delivery-list">
@@ -385,12 +438,45 @@ function App() {
               ))}
             </div>
             <div className="settings-divider" />
-            <div className="setting-row"><span>TIME OF DAY</span><button onClick={() => game.current?.cycleLighting()}><Sun size={15} /> {telemetry.timeOfDay} <ChevronDown size={13} /></button></div>
+            <div className="setting-row gearbox-row">
+              <span>GEARBOX</span>
+              <div className="segmented-options" role="group" aria-label="Transmission type">
+                {['AUTO', 'MANUAL'].map((mode) => (
+                  <button key={mode} className={(telemetry.transmissionMode ?? 'AUTO') === mode ? 'selected' : ''} onClick={() => game.current?.setTransmissionMode(mode)}>{mode}</button>
+                ))}
+              </div>
+            </div>
+            <label className="range-setting"><span><b>STEERING SENSITIVITY</b><output>{Math.round((telemetry.steeringSensitivity ?? 1) * 100)}%</output></span>
+              <input type="range" min="0.35" max="1.65" step="0.05" value={telemetry.steeringSensitivity ?? 1} onChange={(event) => game.current?.setSteeringSensitivity(event.target.value)} />
+            </label>
+            <div className="setting-row"><span>TIME OF DAY</span><button onClick={() => game.current?.cycleLighting()}><Sun size={15} /> {telemetry.timeDisplay} · {telemetry.timeOfDay} <ChevronDown size={13} /></button></div>
+            <label className="range-setting"><span><b>CONTINUOUS CLOCK</b><output>{telemetry.timeDisplay}</output></span>
+              <input type="range" min="0" max="23.9" step="0.1" value={telemetry.timeHours ?? 10.5} onChange={(event) => game.current?.setTimeOfDay(event.target.value)} />
+            </label>
+            <div className="setting-row"><span>AUTO DAY / NIGHT</span><button onClick={() => game.current?.setTimeCycleEnabled(!telemetry.timeCycleEnabled)}>{telemetry.timeCycleEnabled ? 'ON' : 'PAUSED'} <ChevronDown size={13} /></button></div>
+            <label className="range-setting"><span><b>DAY CYCLE SPEED</b><output>×{(telemetry.timeScale ?? 1).toFixed(1)}</output></span>
+              <input type="range" min="0" max="4" step="0.1" value={telemetry.timeScale ?? 1} onChange={(event) => game.current?.setTimeScale(event.target.value)} />
+            </label>
             <div className="setting-row"><span>WEATHER</span><button onClick={() => game.current?.toggleWeather()}><CloudRain size={15} /> {telemetry.weather} <ChevronDown size={13} /></button></div>
+            <section className="audio-mixer" aria-label="Audio volume settings">
+              <div className="quality-label"><span><Volume2 size={13} /> AUDIO MIX</span><b>PROCEDURAL ORIGINAL SOUND</b></div>
+              {[
+                ['master', 'MASTER'],
+                ['engine', 'ENGINE'],
+                ['environment', 'ENVIRONMENT'],
+                ['traffic', 'TRAFFIC'],
+                ['ui', 'UI'],
+              ].map(([channel, label]) => (
+                <label className="range-setting volume-setting" key={channel}><span><b>{label}</b><output>{Math.round(audioMix[channel] * 100)}%</output></span>
+                  <input type="range" min="0" max="1" step="0.01" value={audioMix[channel]} onChange={(event) => changeAudioMix(channel, event.target.value)} />
+                </label>
+              ))}
+            </section>
             <div className="settings-note"><Gauge size={15} /><span>
-              Prototype build · landscape mode recommended · Android APK source is included.<br />
-              AI traffic: {telemetry.trafficCount ?? 0} mixed units · {telemetry.trafficReady ? 'LIVE' : 'LOADING'}<br />
-              AI traffic models by Daniel Zhabotinsky and Chenzoss · <a href={`${import.meta.env.BASE_URL}models/FAIZAN_AI_TRAFFIC_CREDITS.txt`} target="_blank" rel="noreferrer">asset credits</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.
+              Playable drive milestone · landscape mode recommended · audio starts after your first touch or key press.<br />
+              Camera: {telemetry.view} · free camera drag on the canvas · loaded cargo: {((telemetry.cargoMassKg ?? 0) / 1000).toFixed(1)} t.<br />
+              AI traffic: {telemetry.trafficCount ?? 0} mixed units · {telemetry.trafficReady ? 'LIVE' : 'LOADING'} · native APK is not built in this environment.<br />
+              Traffic models by Daniel Zhabotinsky and Chenzoss · <a href={`${import.meta.env.BASE_URL}models/FAIZAN_AI_TRAFFIC_CREDITS.txt`} target="_blank" rel="noreferrer">asset credits</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>.
             </span></div>
           </section>
         </div>
