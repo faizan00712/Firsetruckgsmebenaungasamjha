@@ -34,6 +34,27 @@ test('environment applies continuous solar lighting and weather changes to the l
   try {
     const scene = new THREE.Scene();
     const environment = createEnvironment(scene, null);
+    assert.equal(environment.mountains.length, 2);
+    for (const mountain of environment.mountains) {
+      const vertices = mountain.geometry.getAttribute('position');
+      const colors = mountain.geometry.getAttribute('color');
+      assert.ok(vertices.count > 1800);
+      assert.equal(colors.count, vertices.count);
+      assert.ok(Number.isFinite(mountain.geometry.boundingSphere.radius));
+      assert.ok(mountain.geometry.boundingSphere.radius > 6000);
+    }
+    assert.equal(environment.serviceAreas.length, 3);
+    assert.equal(new Set(environment.serviceAreas.map((area) => area.name)).size, 3);
+    const forest = scene.children.find((child) => child.name === 'European forest trunks across the route');
+    assert.ok(forest?.count > 300, `tree instances should populate the full scenic route (got ${forest?.count ?? 0})`);
+    const transform = new THREE.Matrix4();
+    let forestEnd = -Infinity;
+    for (let index = 0; index < forest.count; index += 1) {
+      forest.getMatrixAt(index, transform);
+      forestEnd = Math.max(forestEnd, transform.elements[14]);
+    }
+    assert.ok(forestEnd > 11000, `forest should continue near the end of the route (got ${forestEnd.toFixed(0)} m)`);
+
     environment.lighting.applyTime(12);
     const noonIntensity = environment.lighting.sun.intensity;
     const noonFog = scene.fog.density;
@@ -60,14 +81,14 @@ test('environment applies continuous solar lighting and weather changes to the l
 test('roadside shrub instance count matches its GPU buffer capacity', () => {
   const shrubs = buildRoadsideShrubs(() => 0.5);
   try {
-    assert.equal(shrubs.count, 238, 'the route currently places 119 rows of two shrubs');
+    assert.ok(shrubs.count > 900 && shrubs.count < 1100, 'verge shrubs should continue along the route while leaving service-area clearings');
     assert.equal(shrubs.instanceMatrix.count, shrubs.count, 'every rendered instance must have a matrix slot');
     assert.equal(shrubs.instanceMatrix.array.length, shrubs.count * 16);
     assert.ok(Array.from(shrubs.instanceMatrix.array).every(Number.isFinite), 'instance transforms must be finite');
 
     shrubs.computeBoundingSphere();
     assert.ok(Number.isFinite(shrubs.boundingSphere.radius), 'instance bounds must not be poisoned by out-of-range matrices');
-    assert.ok(shrubs.boundingSphere.radius < 3000, 'the shrub batch should stay within the roadside route');
+    assert.ok(shrubs.boundingSphere.radius < 6500, 'the shrub batch should stay within the roadside route');
   } finally {
     shrubs.geometry.dispose();
     shrubs.material.dispose();

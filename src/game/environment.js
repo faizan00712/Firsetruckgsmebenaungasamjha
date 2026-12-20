@@ -7,11 +7,14 @@ const ROAD_FROM = -360;
 const ROAD_TO = 12000;
 const ROAD_STEP = 4;
 const TERRAIN_CHUNK_LENGTH = 1200;
+const SERVICE_AREA_ZONES = [1000, 5200, 9600];
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const smoothstep = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
+const serviceClearingWeight = (z) => SERVICE_AREA_ZONES.reduce((weight, center) => Math.max(weight, 1 - smoothstep(135, 250, Math.abs(z - center))), 0);
+const isServiceClearing = (z) => SERVICE_AREA_ZONES.some((center) => Math.abs(z - center) < 250);
 
 export function calculateSolarState(hours) {
   const rawHour = Number(hours);
@@ -131,6 +134,20 @@ function buildLaneLine(scene, lateral, width, material, dashed = false) {
   return mesh;
 }
 
+function terrainHeightAt(lateral, z) {
+  const roadY = trackHeight(z);
+  const distance = Math.abs(lateral);
+  const blend = smoothstep(9.2, 46, distance);
+  const roadsideDip = -0.55 * Math.exp(-Math.max(0, distance - 9.2) / 17);
+  const rolling = 2.5 * Math.sin(lateral * 0.035 + z * 0.006) + 1.25 * Math.sin(lateral * 0.092 - z * 0.004);
+  const ridgeEnvelope = Math.exp(-Math.pow((distance - 275) / 125, 2));
+  const ridge = ridgeEnvelope * (24 + 44 * Math.pow(Math.abs(Math.sin(z * 0.0032 + distance * 0.018)), 1.6));
+  const nearRoadBlend = smoothstep(14, 72, distance);
+  const naturalHeight = roadY + roadsideDip + blend * rolling + nearRoadBlend * ridge;
+  const servicePad = serviceClearingWeight(z) * smoothstep(8, 12, lateral) * (1 - smoothstep(68, 90, lateral));
+  return naturalHeight + (roadY - naturalHeight) * servicePad;
+}
+
 function buildTerrain(scene, zStart, zEnd) {
   const positions = [];
   const uvs = [];
@@ -141,17 +158,9 @@ function buildTerrain(scene, zStart, zEnd) {
   const zStep = (zEnd - zStart) / (rows - 1);
   for (let r = 0; r < rows; r += 1) {
     const z = zStart + r * zStep;
-    const roadY = trackHeight(z);
     for (let c = 0; c < columns; c += 1) {
       const lateral = -450 + c * lateralStep;
-      const distance = Math.abs(lateral);
-      const blend = smoothstep(9.2, 46, distance);
-      const roadsideDip = -0.55 * Math.exp(-Math.max(0, distance - 9.2) / 17);
-      const rolling = 2.5 * Math.sin(lateral * 0.035 + z * 0.006) + 1.25 * Math.sin(lateral * 0.092 - z * 0.004);
-      const ridgeEnvelope = Math.exp(-Math.pow((distance - 275) / 125, 2));
-      const ridge = ridgeEnvelope * (24 + 44 * Math.pow(Math.abs(Math.sin(z * 0.0032 + distance * 0.018)), 1.6));
-      const nearRoadBlend = smoothstep(14, 72, distance);
-      const y = roadY + roadsideDip + blend * rolling + nearRoadBlend * ridge;
+      const y = terrainHeightAt(lateral, z);
       positions.push(trackCenterX(z) + lateral, y, z);
       uvs.push(lateral / 48, z / 50);
       if (r > 0 && c > 0) {
@@ -263,7 +272,8 @@ function buildDashedMedianReflectors(scene) {
 
 export function buildRoadsideShrubs(random = Math.random) {
   const placements = [];
-  for (let z = -250; z < 2350; z += 22) {
+  for (let z = -250; z < ROAD_TO; z += 22) {
+    if (isServiceClearing(z)) continue;
     for (const side of [-1, 1]) {
       const lateral = side * (11.5 + random() * 5.0);
       placements.push({
@@ -296,8 +306,9 @@ function buildTrees(scene) {
     return () => ((n = (n * 48271) % 2147483647) - 1) / 2147483646;
   })();
   const treePositions = [];
-  for (let z = -260; z < 2360; z += 1) {
-    if (random() > 0.065) continue;
+  for (let z = -260; z < ROAD_TO; z += 1) {
+    const forestDensity = 0.045 + 0.025 * (0.5 + 0.5 * Math.sin(z / 680));
+    if (isServiceClearing(z) || random() > forestDensity) continue;
     for (const side of [-1, 1]) {
       if (random() > 0.82) continue;
       const lateral = side * (19 + random() * 96);
@@ -310,11 +321,13 @@ function buildTrees(scene) {
   const trunkMaterial = new THREE.MeshStandardMaterial({ color: '#544435', roughness: 0.94 });
   const trunkGeo = new THREE.CylinderGeometry(0.19, 0.34, 1, 9, 1);
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMaterial, treePositions.length);
+  trunks.name = 'European forest trunks across the route';
   trunks.castShadow = true;
   const foliageColors = ['#466a49', '#52764c', '#628153', '#3c6045'];
-  const foliageMeshes = foliageColors.map((color) => {
+  const foliageMeshes = foliageColors.map((color, index) => {
     const material = new THREE.MeshStandardMaterial({ color, roughness: 0.92 });
     const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 11), material, treePositions.length * 4);
+    mesh.name = `European forest canopy variant ${index + 1}`;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     return mesh;
@@ -394,6 +407,71 @@ function buildCloudLayer(scene) {
   return clouds;
 }
 
+export function buildAlpineBackdrop(scene) {
+  const crossSection = [
+    [450, 0], [485, 0.14], [520, 0.39], [565, 0.76], [620, 1],
+    [675, 0.91], [735, 0.69], [800, 0.43], [875, 0.24], [960, 0.08], [1060, 0],
+  ];
+  const rows = Math.ceil((ROAD_TO - ROAD_FROM) / 72) + 1;
+  const zStep = (ROAD_TO - ROAD_FROM) / (rows - 1);
+  const forest = new THREE.Color('#536b51');
+  const stone = new THREE.Color('#777b77');
+  const snow = new THREE.Color('#d9dfdf');
+  const ranges = [];
+
+  for (const side of [-1, 1]) {
+    const positions = [];
+    const colors = [];
+    const indices = [];
+    const sideTint = side < 0 ? new THREE.Color('#596d58') : forest;
+    const vertexColor = new THREE.Color();
+    for (let row = 0; row < rows; row += 1) {
+      const z = ROAD_FROM + row * zStep;
+      const phase = side * 0.73;
+      const broadPeak = Math.pow(Math.abs(Math.sin(z / 615 + phase)), 0.72);
+      const sharpPeak = Math.pow(Math.abs(Math.sin(z / 215 + phase * 1.7)), 2.1);
+      const ridgeHeight = 78 + broadPeak * 112 + sharpPeak * 38;
+      for (const [lateralOffset, profile] of crossSection) {
+        const lateral = side * lateralOffset;
+        const relief = ridgeHeight * profile;
+        positions.push(trackCenterX(z) + lateral, terrainHeightAt(lateral, z) + relief, z);
+        const rockBlend = smoothstep(38, 132, relief);
+        vertexColor.copy(sideTint).lerp(stone, rockBlend * 0.88);
+        vertexColor.lerp(snow, smoothstep(154, 218, relief) * 0.9);
+        colors.push(vertexColor.r, vertexColor.g, vertexColor.b);
+      }
+    }
+
+    const columns = crossSection.length;
+    for (let row = 0; row < rows - 1; row += 1) {
+      for (let column = 0; column < columns - 1; column += 1) {
+        const a = row * columns + column;
+        const b = (row + 1) * columns + column;
+        const c = a + 1;
+        const d = b + 1;
+        if (side > 0) indices.push(a, b, c, b, d, c);
+        else indices.push(a, c, b, b, c, d);
+      }
+    }
+
+    const geometry = setGeometryAttributes(new THREE.BufferGeometry(), positions, null, indices);
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.96,
+      metalness: 0,
+      side: THREE.DoubleSide,
+    });
+    const range = new THREE.Mesh(geometry, material);
+    range.name = side < 0 ? 'Original alpine mountain range — west' : 'Original alpine mountain range — east';
+    range.castShadow = false;
+    range.receiveShadow = false;
+    scene.add(range);
+    ranges.push(range);
+  }
+  return ranges;
+}
+
 function buildRoadSign(scene, z, lateral, title, subline, width = 6.2) {
   const group = new THREE.Group();
   group.name = 'European motorway direction sign';
@@ -460,14 +538,60 @@ function buildOverpass(scene, z) {
   return group;
 }
 
-function buildServiceArea(scene, z) {
+function buildServiceArea(scene, z, variant = 0) {
+  const stationTypes = [
+    { name: 'RASTPLATZ', service: 'KAFFEE  ·  PARKEN', roof: '#45565a' },
+    { name: 'FAIZAN TANK', service: 'DIESEL  ·  24/7', roof: '#245067' },
+    { name: 'AUTOHOF', service: 'SERVICE  ·  PARKEN', roof: '#5a493b' },
+  ];
+  const station = stationTypes[variant % stationTypes.length];
   const group = new THREE.Group();
-  group.name = 'European roadside rest stop';
+  group.name = `Original European roadside service stop — ${station.name}`;
   const x = trackCenterX(z) + 29;
   const y = trackHeight(z);
   const plaster = new THREE.MeshStandardMaterial({ color: '#c4c4b0', roughness: 0.83 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: '#45565a', metalness: 0.27, roughness: 0.72 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: station.roof, metalness: 0.27, roughness: 0.72 });
   const glassMat = new THREE.MeshPhysicalMaterial({ color: '#91acac', metalness: 0.18, roughness: 0.16, transmission: 0.08, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+  const forecourt = new THREE.Mesh(new THREE.BoxGeometry(44, 0.12, 38), new THREE.MeshStandardMaterial({ color: '#626b6a', roughness: 0.86 }));
+  forecourt.position.set(x + 5, y + 0.04, z + 7);
+  forecourt.receiveShadow = true;
+  group.add(forecourt);
+  const parkingLineMat = new THREE.MeshStandardMaterial({ color: '#d5d8cc', roughness: 0.62, emissive: '#141714', emissiveIntensity: 0.04 });
+  for (let bay = 0; bay < 6; bay += 1) {
+    const parkingLine = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.016, 10), parkingLineMat);
+    parkingLine.position.set(x - 13 + bay * 4, y + 0.11, z + 19);
+    group.add(parkingLine);
+  }
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(17, 0.38, 11), roofMat);
+  canopy.position.set(x + 13, y + 5.35, z + 7);
+  canopy.castShadow = true;
+  group.add(canopy);
+  const canopyTrim = new THREE.Mesh(new THREE.BoxGeometry(17.15, 0.15, 11.15), new THREE.MeshStandardMaterial({ color: '#e1e4de', metalness: 0.25, roughness: 0.42 }));
+  canopyTrim.position.set(x + 13, y + 5.1, z + 7);
+  group.add(canopyTrim);
+  for (const supportX of [x + 6, x + 20]) {
+    for (const supportZ of [z + 3, z + 11]) {
+      const column = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 5.1, 12), new THREE.MeshStandardMaterial({ color: '#d8ddd7', metalness: 0.36, roughness: 0.5 }));
+      column.position.set(supportX, y + 2.55, supportZ);
+      column.castShadow = true;
+      group.add(column);
+    }
+  }
+  const pumpMat = new THREE.MeshStandardMaterial({ color: '#e1e6df', metalness: 0.18, roughness: 0.48 });
+  const pumpScreenMat = new THREE.MeshStandardMaterial({ color: '#11232b', emissive: '#193d48', emissiveIntensity: 0.45, roughness: 0.28 });
+  for (const pumpX of [x + 9, x + 17]) {
+    const pump = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.48, 0.62), pumpMat);
+    pump.position.set(pumpX, y + 0.86, z + 7);
+    pump.castShadow = true;
+    group.add(pump);
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.27, 0.035), pumpScreenMat);
+    screen.position.set(pumpX, y + 1.17, z + 7.33);
+    group.add(screen);
+    const hose = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 7, 14, Math.PI), new THREE.MeshStandardMaterial({ color: '#242b2b', roughness: 0.76 }));
+    hose.position.set(pumpX + 0.46, y + 0.72, z + 7.28);
+    hose.rotation.z = Math.PI / 2;
+    group.add(hose);
+  }
   const shell = new THREE.Mesh(new THREE.BoxGeometry(12.5, 4.2, 8.2), plaster);
   shell.position.set(x, y + 2.1, z);
   shell.castShadow = true;
@@ -488,7 +612,7 @@ function buildServiceArea(scene, z) {
   const sign = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.78, 0.16), signMat);
   sign.position.set(x, y + 4.05, z + 4.22);
   group.add(sign);
-  const letter = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 0.40), new THREE.MeshBasicMaterial({ map: makeRoadSignTexture('RASTPLATZ', 'KAFFEE  ·  PARKEN'), toneMapped: false, side: THREE.DoubleSide }));
+  const letter = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 0.40), new THREE.MeshBasicMaterial({ map: makeRoadSignTexture(station.name, station.service), toneMapped: false, side: THREE.DoubleSide }));
   letter.position.set(x, y + 4.06, z + 4.32);
   group.add(letter);
   scene.add(group);
@@ -649,12 +773,13 @@ export function createEnvironment(scene, renderer) {
   for (let start = ROAD_FROM; start < ROAD_TO; start += TERRAIN_CHUNK_LENGTH) {
     terrain.push(buildTerrain(scene, start, Math.min(ROAD_TO, start + TERRAIN_CHUNK_LENGTH)));
   }
+  const alpineRanges = buildAlpineBackdrop(scene);
   buildTrees(scene);
   const cloudLayer = buildCloudLayer(scene);
   buildRoadSign(scene, 115, 3.7, 'A 71', 'NÜRNBERG  ·  3 km', 5.4);
   buildRoadSign(scene, 772, 3.7, 'E 45', 'NORTH  ·  18 km', 5.4);
   buildOverpass(scene, 445);
-  buildServiceArea(scene, 1000);
+  const serviceAreas = SERVICE_AREA_ZONES.map((z, index) => buildServiceArea(scene, z, index));
 
   freezeStaticEnvironment(scene);
 
@@ -684,6 +809,8 @@ export function createEnvironment(scene, renderer) {
     road,
     terrain,
     roadMaterial,
+    mountains: alpineRanges,
+    serviceAreas,
     clouds: cloudLayer,
     lighting,
     setWetness,
